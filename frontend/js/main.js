@@ -49,7 +49,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // --- Helper Functions ---
     function updateButtonState() {
         startBtn.disabled = isRunning;
-        stopBtn.disabled =!isRunning;
+        stopBtn.disabled = !isRunning;
     }
 
     function sendCommand(type, payload = {}) {
@@ -71,83 +71,64 @@ document.addEventListener('DOMContentLoaded', function () {
         sendCommand('update_config', configPayload);
     }
 
-    // --- Event Listeners for UI Controls ---
-    startBtn.addEventListener('click', () => {
-        isRunning = true;
-        updateButtonState();
-        sendConfigUpdate();
-        sendCommand('start_simulation');
-    });
+    // --- Error Detection Summary Table ---
+    function updateSummaryTable(summary) {
+        const container = document.getElementById('summary-table-container');
+        if (!container) return;
+        // Make the summary box scrollable with a fixed max height
+        container.style.maxHeight = '320px';
+        container.style.overflowY = 'auto';
+        // Debug: Log summary object to console
+        console.log('[DEBUG] updateSummaryTable received summary:', summary);
+        // List of all possible algorithms and error models
+        const allAlgorithms = [
+            'crc32',
+            'crc16_modbus',
+            'crc8_sae_j1850',
+            'ip_header_checksum',
+            'fletcher16',
+            'summation_8bit'
+        ];
+        const allErrorModels = [
+            'single_bit_flip',
+            'burst_error',
+            'truncated_frame',
+            'giant_frame'
+        ];
 
-    stopBtn.addEventListener('click', () => {
-        isRunning = false;
-        updateButtonState();
-        sendCommand('stop_simulation');
-    });
+        // Build table
+        let html = '<table class="stats-table" style="font-size:90%;table-layout:fixed;width:100%;"><thead><tr><th>Algorithm</th>';
+        for (const err of allErrorModels) html += `<th style=\"word-break:break-word;max-width:120px;\">${err.replace(/_/g,' ')}</th>`;
+        html += '</tr></thead><tbody>';
+        for (const alg of allAlgorithms) {
+            html += `<tr><td style=\"word-break:break-word;max-width:120px;\"><b>${alg}</b></td>`;
+            for (const err of allErrorModels) {
+                const s = (summary[alg] && summary[alg][err]) ? summary[alg][err] : {sent:0, injected:0, detected:0, undetected:0};
+                let rate = (s.injected > 0) ? (100 * s.detected / s.injected).toFixed(1) : '-';
+                html += `<td style=\"word-break:break-word;max-width:120px;white-space:normal;\">Injected: ${s.injected}<br>Detected: ${s.detected}<br>Undetected: ${s.undetected}<br><b>Detection: ${rate}%</b></td>`;
+            }
+            html += '</tr>';
+        }
+        html += '</tbody></table>';
+        container.innerHTML = html;
+    }
 
-    resetBtn.addEventListener('click', () => {
-        sendCommand('reset_stats');
-    });
-    
-[messageInput, algorithmSelect, errorModelSelect, errorRateSlider].forEach(element => {
-    element.addEventListener('change', sendConfigUpdate);
-});
-
-    errorRateSlider.addEventListener('input', () => {
-        errorRateValue.textContent = errorRateSlider.value;
-    });
-
-    // --- WebSocket Event Handlers ---
-    socket.onopen = () => {
-        console.log('Connected to C++ WebSocket server!');
-        // The server will send the initial config upon connection.
-    };
-
-    socket.onclose = () => {
-        console.log('Disconnected from WebSocket server.');
-        isRunning = false;
-        updateButtonState();
-        // Disable all controls
-        startBtn.disabled = true;
-        stopBtn.disabled = true;
-        resetBtn.disabled = true;
-        messageInput.disabled = true;
-        algorithmSelect.disabled = true;
-        errorModelSelect.disabled = true;
-        errorRateSlider.disabled = true;
-
-        // Show a message in the log container
-        const disconnectEntry = document.createElement('div');
-        disconnectEntry.textContent = 'Disconnected from backend. Please reload the page to reconnect.';
-        disconnectEntry.classList.add('log-entry', 'log-error');
-        logContainer.appendChild(disconnectEntry);
-        logContainer.scrollTop = logContainer.scrollHeight;
-    };
-
-    socket.onerror = (error) => {
-        console.error('WebSocket Error:', error);
-    };
-
-    socket.onmessage = (event) => {
+    // --- WebSocket Message Handler ---
+    socket.onmessage = function (event) {
         let data;
         try {
             data = JSON.parse(event.data);
-        } catch (err) {
-            console.warn('JAVASCRIPT: Received non-JSON or garbage data from backend:', event.data);
-            return;
-        }
-        if (!data || typeof data !== 'object' || !('type' in data) || !('payload' in data)) {
-            console.warn('JAVASCRIPT: Malformed message structure from backend:', data);
+        } catch (e) {
+            console.warn('JAVASCRIPT: Failed to parse message from backend:', event.data);
             return;
         }
         const { type, payload } = data;
-
         if (type === 'update') {
             if (!payload || typeof payload !== 'object' || !('stats' in payload) || !('log' in payload) || !('inspector' in payload)) {
                 console.warn('JAVASCRIPT: Malformed update payload:', payload);
                 return;
             }
-            const { stats, log, inspector } = payload;
+            const { stats, log, inspector, summary } = payload;
             // Update stats
             document.getElementById('stat-sent').textContent = stats.sent;
             document.getElementById('stat-injected').textContent = stats.injected;
@@ -181,6 +162,8 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 updateFrameHistoryPanel();
             }
+            // Update error detection summary table
+            if (summary) updateSummaryTable(summary);
         } else if (type === 'error') {
             // Update stats if available
             let stats = payload.stats || {};
@@ -224,16 +207,15 @@ document.addEventListener('DOMContentLoaded', function () {
             errorRateSlider.value = payload.error_rate;
             errorRateValue.textContent = payload.error_rate;
         } else if (type === 'reset_ack') {
-            // Clear stats and log on client side
+            // Only reset stats counters to zero, do NOT clear logs or frame history
             document.getElementById('stat-sent').textContent = 0;
             document.getElementById('stat-injected').textContent = 0;
             document.getElementById('stat-received').textContent = 0;
             document.getElementById('stat-success').textContent = 0;
             document.getElementById('stat-detected').textContent = 0;
             document.getElementById('stat-undetected').textContent = 0;
-            logContainer.innerHTML = '';
-            frameHistory = [];
-            updateFrameHistoryPanel();
+            // Do not clear logContainer or frameHistory
+            // updateFrameHistoryPanel(); // Optionally, keep as is
         } else {
             console.warn('JAVASCRIPT: Unknown message type from backend:', type, payload);
         }
@@ -315,4 +297,34 @@ document.addEventListener('DOMContentLoaded', function () {
             list.appendChild(card);
         });
     }
+
+    // --- UI Event Listeners ---
+    startBtn.addEventListener('click', function () {
+        isRunning = true;
+        updateButtonState();
+        sendCommand('start');
+    });
+
+    stopBtn.addEventListener('click', function () {
+        isRunning = false;
+        updateButtonState();
+        sendCommand('stop');
+    });
+
+    resetBtn.addEventListener('click', function () {
+        // Do not forcibly set isRunning or update button state; let backend control state
+        sendCommand('reset_stats');
+    });
+
+    messageInput.addEventListener('change', sendConfigUpdate);
+    algorithmSelect.addEventListener('change', sendConfigUpdate);
+    errorModelSelect.addEventListener('change', sendConfigUpdate);
+    errorRateSlider.addEventListener('input', function () {
+        errorRateValue.textContent = errorRateSlider.value;
+        sendConfigUpdate();
+    });
+
+    // Initial UI state
+    updateButtonState();
+    errorRateValue.textContent = errorRateSlider.value;
 });

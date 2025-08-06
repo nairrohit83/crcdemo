@@ -186,16 +186,62 @@ void simulation_thread_func(server *s)
 {
     while (true)
     {
+        // 1. Always process all commands in the queue, regardless of running state
+        {
+            std::unique_lock<std::mutex> lock(g_command_queue_mutex);
+            while (!g_command_queue.empty())
+            {
+                json cmd = g_command_queue.front();
+                g_command_queue.pop();
+                lock.unlock(); // Unlock while processing
+
+                std::string type = cmd.value("type", "");
+                if (type == "start_simulation" || type == "start")
+                {
+                    std::lock_guard<std::mutex> sim_lock(g_sim_mutex);
+                    g_simulation_running = true;
+                }
+                else if (type == "stop_simulation" || type == "stop")
+                {
+                    std::lock_guard<std::mutex> sim_lock(g_sim_mutex);
+                    g_simulation_running = false;
+                }
+                else if (type == "reset_stats")
+                {
+                    // Only reset stats and summary, do NOT stop simulation
+                    g_simulation.reset();
+                    json reset_msg = {{"type", "reset_ack"}};
+                    std::lock_guard<std::mutex> conn_lock(g_connection_mutex);
+                    for (auto const &hdl : g_connections)
+                    {
+                        s->send(hdl, reset_msg.dump(), websocketpp::frame::opcode::text);
+                    }
+                }
+                else if (type == "update_config")
+                {
+                    json payload = cmd["payload"];
+                    g_simulation.config.message = payload.value("message", g_simulation.config.message);
+                    g_simulation.config.algorithm = payload.value("algorithm", g_simulation.config.algorithm);
+                    g_simulation.config.error_model = payload.value("error_model", g_simulation.config.error_model);
+                    g_simulation.config.error_rate = payload.value("error_rate", g_simulation.config.error_rate);
+                    // Reset summary for this (algorithm, error_model) pair
+                    g_simulation.reset_summary_for_current_config();
+                }
+                lock.lock(); // Re-lock to check queue condition
+            }
+        }
+
+        // 2. If running, generate and send frames
         bool running;
         {
             std::lock_guard<std::mutex> lock(g_sim_mutex);
             running = g_simulation_running;
         }
-
         if (running)
         {
-            // Sanitize immediately after run_cycle to prevent any invalid UTF-8 from entering result
+            // Always include the full summary in the update
             json result = sanitize_json_strings(g_simulation.run_cycle());
+            result["summary"] = g_simulation.get_stats_summary_json();
             try
             {
                 json update_msg = {{"type", "update"}, {"payload", result}};
@@ -226,50 +272,10 @@ void simulation_thread_func(server *s)
         }
         else
         {
-            // If not running, wait for a command to start
+            // If not running, wait for a command to start or any new command
             std::unique_lock<std::mutex> lock(g_command_queue_mutex);
             g_command_queue_cv.wait(lock, []
                                     { return !g_command_queue.empty() || g_simulation_running; });
-        }
-
-        // Process commands from the queue
-        std::unique_lock<std::mutex> lock(g_command_queue_mutex);
-        while (!g_command_queue.empty())
-        {
-            json cmd = g_command_queue.front();
-            g_command_queue.pop();
-            lock.unlock(); // Unlock while processing
-
-            std::string type = cmd.value("type", "");
-            if (type == "start_simulation")
-            {
-                std::lock_guard<std::mutex> sim_lock(g_sim_mutex);
-                g_simulation_running = true;
-            }
-            else if (type == "stop_simulation")
-            {
-                std::lock_guard<std::mutex> sim_lock(g_sim_mutex);
-                g_simulation_running = false;
-            }
-            else if (type == "reset_stats")
-            {
-                g_simulation.reset(); // Reset stats and optionally config
-                json reset_msg = {{"type", "reset_ack"}};
-                std::lock_guard<std::mutex> conn_lock(g_connection_mutex);
-                for (auto const &hdl : g_connections)
-                {
-                    s->send(hdl, reset_msg.dump(), websocketpp::frame::opcode::text);
-                }
-            }
-            else if (type == "update_config")
-            {
-                json payload = cmd["payload"];
-                g_simulation.config.message = payload.value("message", g_simulation.config.message);
-                g_simulation.config.algorithm = payload.value("algorithm", g_simulation.config.algorithm);
-                g_simulation.config.error_model = payload.value("error_model", g_simulation.config.error_model);
-                g_simulation.config.error_rate = payload.value("error_rate", g_simulation.config.error_rate);
-            }
-            lock.lock(); // Re-lock to check queue condition
         }
     }
 }

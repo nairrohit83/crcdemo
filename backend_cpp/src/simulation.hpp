@@ -82,8 +82,11 @@ struct SimStats {
 // Manages the simulation logic: frame creation, error injection, and checking
 class Simulation {
 public:
+        
     SimConfig config;  // Current configuration
     SimStats stats;    // Current statistics
+    // Persistent summary: stats_summary[algorithm][error_model] = SimStats
+    std::map<std::string, std::map<std::string, SimStats>> stats_summary;
 
     // Reset simulation state for a new run
     void reset(bool reset_config = true) {
@@ -160,6 +163,20 @@ public:
             }
         }
 
+        // --- Update persistent summary ---
+        SimStats& summary_stats = stats_summary[config.algorithm][config.error_model];
+        summary_stats.sent += 1;
+        summary_stats.injected += (error_was_injected ? 1 : 0);
+        summary_stats.received += 1;
+        if (error_was_injected) {
+            if (!is_valid) summary_stats.detected += 1;
+            else summary_stats.undetected += 1;
+        } else {
+            if (is_valid) summary_stats.success += 1;
+            else summary_stats.detected += 1;
+        }
+
+
         // --- PACKAGE RESULTS ---
         json result;
         result["stats"] = {
@@ -175,7 +192,33 @@ public:
             {"received", base64_encode(received_data_part)}
         };
 
+        // --- Add summary for all (algorithm, error_model) pairs ---
+        result["summary"] = get_stats_summary_json();
+
+
         return result;
+    }
+
+    void reset_summary_for_current_config() 
+    {
+        stats_summary[config.algorithm][config.error_model].reset();  
+    }
+
+    // Serialize stats_summary to JSON
+    json get_stats_summary_json() const {
+        json out;
+        for (const auto& alg_pair : stats_summary) {
+            const std::string& alg = alg_pair.first;
+            for (const auto& err_pair : alg_pair.second) {
+                const std::string& err = err_pair.first;
+                const SimStats& s = err_pair.second;
+                out[alg][err] = {
+                    {"sent", s.sent}, {"injected", s.injected}, {"received", s.received},
+                    {"detected", s.detected}, {"undetected", s.undetected}, {"success", s.success}
+                };
+            }
+        }
+        return out;
     }
 
 private:

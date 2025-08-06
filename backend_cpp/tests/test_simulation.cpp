@@ -30,9 +30,10 @@ void test_error_model(const std::string& error_model) {
         std::cout << "  original (b64):     " << orig_b64 << "\n";
         std::cout << "  transmitted (b64):  " << trans_b64 << "\n";
         std::cout << "  received (b64):     " << recv_b64 << "\n";
-        // Optionally, decode base64 and print hex (not implemented here)
-        // Optionally, check JSON validity
     }
+    // Print summary stats for this error model after all frames
+    std::cout << "[Test] Summary stats for algorithm 'crc32', error model '" << error_model << "':\n";
+    std::cout << sim.get_stats_summary_json().dump(2) << std::endl;
 }
 
 int main() {
