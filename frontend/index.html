@@ -1,0 +1,133 @@
+<!--
+MIT License
+
+Copyright (c) 2025 Rohit Nair
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Author: Rohit Nair
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRC Demonstration Dashboard (C++ Backend)</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header>
+        <h1>Interactive CRC & Checksum Demonstration (C++ Backend)</h1>
+    </header>
+    <main class="dashboard-grid">
+        <section class="card config-panel">
+            <h2>Configuration & Control</h2>
+            <div class="form-group">
+                <label for="message-input">Message to Transmit:</label>
+                <textarea id="message-input" rows="6"></textarea>
+            </div>
+            <div class="form-group">
+                <label for="algorithm-select">Checksum Algorithm:</label>
+                <select id="algorithm-select">
+                    <option value="crc32">CRC-32 (Ethernet Standard)</option>
+                    <option value="crc16_modbus">CRC-16 (Modbus)</option>
+                    <option value="crc8_sae_j1850">CRC-8 (SAE-J1850)</option>
+                    <option value="ip_header_checksum">IP Header Checksum (16-bit)</option>
+                    <option value="fletcher16">Fletcher-16</option>
+                    <option value="summation_8bit">Simple 8-bit Summation</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="error-model-select">Error Model:</label>
+                <select id="error-model-select">
+                    <option value="single_bit_flip">Single-Bit Flip</option>
+                    <option value="burst_error">Burst Error</option>
+                    <option value="truncated_frame">Truncated Frame (Runt)</option>
+                    <option value="giant_frame">Giant Frame (Jabber)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="error-rate-slider">Error Rate (1 in N frames): <span id="error-rate-value">10</span></label>
+                <input type="range" id="error-rate-slider" min="1" max="500" value="10">
+            </div>
+            <div class="control-buttons">
+                <button id="start-btn">Start</button>
+                <button id="stop-btn" disabled>Stop</button>
+                <button id="reset-btn">Reset Stats</button>
+            </div>
+        </section>
+
+        <section class="card live-log-panel">
+            <h2>Live Log</h2>
+            <div id="log-container" class="log-container"></div>
+        </section>
+
+        <section class="card stats-panel">
+            <h2>Sender Statistics</h2>
+            <table class="stats-table">
+                <tr>
+                    <td>Frames Sent:</td>
+                    <td id="stat-sent">0</td>
+                </tr>
+                <tr>
+                    <td>Errors Injected:</td>
+                    <td id="stat-injected">0</td>
+                </tr>
+            </table>
+        </section>
+        <section class="card stats-panel">
+            <h2>Receiver Statistics</h2>
+            <table class="stats-table">
+                <tr>
+                    <td>Frames Received:</td>
+                    <td id="stat-received">0</td>
+                </tr>
+                <tr>
+                    <td>Successful Transmissions:</td>
+                    <td id="stat-success">0</td>
+                </tr>
+                <tr>
+                    <td class="detected">Detected Errors:</td>
+                    <td id="stat-detected" class="detected">0</td>
+                </tr>
+                <tr>
+                    <td class="undetected">Undetected Errors:</td>
+                    <td id="stat-undetected" class="undetected">0</td>
+                </tr>
+            </table>
+        </section>
+
+        <section class="card message-inspector-panel">
+            <h2>Message Inspector</h2>
+            <div class="frame-history-panel">
+                <h3>Recent Frames (Last 15)</h3>
+                <div id="frame-history-list" style="overflow-y:auto; max-height:350px;">
+                    <!-- Frame cards will be injected here by JS -->
+                </div>
+            </div>
+        </section>
+    </main>
+    <footer>
+        <p>A real-time simulation of error detection in network communications.</p>
+    </footer>
+
+    <script src="js/main.js"></script>
+</body>
+</html>

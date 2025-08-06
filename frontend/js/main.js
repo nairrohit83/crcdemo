@@ -1,0 +1,265 @@
+/*
+ * MIT License
+ *
+ * Copyright (c) 2025 Rohit Nair
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Author: Rohit Nair
+ */
+// ...existing code...
+document.addEventListener('DOMContentLoaded', function () {
+    // --- WebSocket Connection Setup ---
+    const socket = new WebSocket('ws://localhost:9002');
+
+    // --- DOM Element References ---
+    const startBtn = document.getElementById('start-btn');
+    const stopBtn = document.getElementById('stop-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const logContainer = document.getElementById('log-container');
+    const messageInput = document.getElementById('message-input');
+    const algorithmSelect = document.getElementById('algorithm-select');
+    const errorModelSelect = document.getElementById('error-model-select');
+    const errorRateSlider = document.getElementById('error-rate-slider');
+    const errorRateValue = document.getElementById('error-rate-value');
+
+    // --- State Management ---
+    let isRunning = false;
+    // Frame history buffer (last 15 frames, error or not)
+    const FRAME_HISTORY_SIZE = 15;
+    let frameHistory = [];
+    let frameCounter = 0;
+
+    // --- Helper Functions ---
+    function updateButtonState() {
+        startBtn.disabled = isRunning;
+        stopBtn.disabled =!isRunning;
+    }
+
+    function sendCommand(type, payload = {}) {
+        if (socket.readyState === WebSocket.OPEN) {
+            const command = { type, payload };
+            socket.send(JSON.stringify(command));
+        } else {
+            console.error("WebSocket is not open. ReadyState: " + socket.readyState);
+        }
+    }
+
+    function sendConfigUpdate() {
+        const configPayload = {
+            message: messageInput.value,
+            algorithm: algorithmSelect.value,
+            error_model: errorModelSelect.value,
+            error_rate: parseInt(errorRateSlider.value, 10)
+        };
+        sendCommand('update_config', configPayload);
+    }
+
+    // --- Event Listeners for UI Controls ---
+    startBtn.addEventListener('click', () => {
+        isRunning = true;
+        updateButtonState();
+        sendConfigUpdate();
+        sendCommand('start_simulation');
+    });
+
+    stopBtn.addEventListener('click', () => {
+        isRunning = false;
+        updateButtonState();
+        sendCommand('stop_simulation');
+    });
+
+    resetBtn.addEventListener('click', () => {
+        sendCommand('reset_stats');
+    });
+    
+[messageInput, algorithmSelect, errorModelSelect, errorRateSlider].forEach(element => {
+    element.addEventListener('change', sendConfigUpdate);
+});
+
+    errorRateSlider.addEventListener('input', () => {
+        errorRateValue.textContent = errorRateSlider.value;
+    });
+
+    // --- WebSocket Event Handlers ---
+    socket.onopen = () => {
+        console.log('Connected to C++ WebSocket server!');
+        // The server will send the initial config upon connection.
+    };
+
+    socket.onclose = () => {
+        console.log('Disconnected from WebSocket server.');
+        isRunning = false;
+        updateButtonState();
+        // Disable all controls
+        startBtn.disabled = true;
+        stopBtn.disabled = true;
+        resetBtn.disabled = true;
+        messageInput.disabled = true;
+        algorithmSelect.disabled = true;
+        errorModelSelect.disabled = true;
+        errorRateSlider.disabled = true;
+
+        // Show a message in the log container
+        const disconnectEntry = document.createElement('div');
+        disconnectEntry.textContent = 'Disconnected from backend. Please reload the page to reconnect.';
+        disconnectEntry.classList.add('log-entry', 'log-error');
+        logContainer.appendChild(disconnectEntry);
+        logContainer.scrollTop = logContainer.scrollHeight;
+    };
+
+    socket.onerror = (error) => {
+        console.error('WebSocket Error:', error);
+    };
+
+    socket.onmessage = (event) => {
+        let data;
+        try {
+            data = JSON.parse(event.data);
+        } catch (err) {
+            console.warn('JAVASCRIPT: Received non-JSON or garbage data from backend:', event.data);
+            return;
+        }
+        if (!data || typeof data !== 'object' || !('type' in data) || !('payload' in data)) {
+            console.warn('JAVASCRIPT: Malformed message structure from backend:', data);
+            return;
+        }
+        const { type, payload } = data;
+
+        if (type === 'update') {
+            if (!payload || typeof payload !== 'object' || !('stats' in payload) || !('log' in payload) || !('inspector' in payload)) {
+                console.warn('JAVASCRIPT: Malformed update payload:', payload);
+                return;
+            }
+            const { stats, log, inspector } = payload;
+            // Update stats
+            document.getElementById('stat-sent').textContent = stats.sent;
+            document.getElementById('stat-injected').textContent = stats.injected;
+            document.getElementById('stat-received').textContent = stats.received;
+            document.getElementById('stat-success').textContent = stats.success;
+            document.getElementById('stat-detected').textContent = stats.detected;
+            document.getElementById('stat-undetected').textContent = stats.undetected;
+
+            // Add log entry
+            const logEntry = document.createElement('div');
+            logEntry.textContent = log.message;
+            logEntry.classList.add('log-entry', `log-${log.status}`);
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+
+            // Frame history logic (record only error frames)
+            frameCounter = stats.sent;
+            if (log.status === 'detected' || log.status === 'undetected') {
+                frameHistory.push({
+                    frame: frameCounter,
+                    original: inspector.original,
+                    transmitted: inspector.transmitted,
+                    received: inspector.received,
+                    status: log.status,
+                    message: log.message
+                });
+                if (frameHistory.length > FRAME_HISTORY_SIZE) {
+                    frameHistory.shift();
+                }
+                updateFrameHistoryPanel();
+            } else {
+                updateFrameHistoryPanel();
+            }
+        } else if (type === 'error') {
+            // Update stats if available
+            let stats = payload.stats || {};
+            document.getElementById('stat-sent').textContent = stats.sent || document.getElementById('stat-sent').textContent;
+            document.getElementById('stat-injected').textContent = stats.injected || document.getElementById('stat-injected').textContent;
+            document.getElementById('stat-received').textContent = stats.received || document.getElementById('stat-received').textContent;
+            document.getElementById('stat-success').textContent = stats.success || document.getElementById('stat-success').textContent;
+            document.getElementById('stat-detected').textContent = stats.detected || document.getElementById('stat-detected').textContent;
+            document.getElementById('stat-undetected').textContent = stats.undetected || document.getElementById('stat-undetected').textContent;
+
+            // Add error to live log
+            const logEntry = document.createElement('div');
+            logEntry.textContent = (payload.message || "Error") + (payload.details ? " (" + payload.details + ")" : "");
+            logEntry.classList.add('log-entry', 'log-error');
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+
+            // Add error frame to history, show inspector/log if present
+            let inspector = (payload.inspector || {});
+            let logObj = (payload.log || {});
+            frameHistory.push({
+                frame: frameCounter + 1,
+                original: inspector.original || "<<N/A>>",
+                transmitted: inspector.transmitted || "<<N/A>>",
+                received: inspector.received || "<<N/A>>",
+                status: "error",
+                message: (logObj.message ? logObj.message + " | " : "") + (payload.message || "Error") + (payload.details ? " (" + payload.details + ")" : "")
+            });
+            if (frameHistory.length > FRAME_HISTORY_SIZE) {
+                frameHistory.shift();
+            }
+            updateFrameHistoryPanel();
+        } else if (type === 'update_config') {
+            if (!payload || typeof payload !== 'object') {
+                console.warn('JAVASCRIPT: Malformed update_config payload:', payload);
+                return;
+            }
+            messageInput.value = payload.message;
+            algorithmSelect.value = payload.algorithm;
+            errorModelSelect.value = payload.error_model;
+            errorRateSlider.value = payload.error_rate;
+            errorRateValue.textContent = payload.error_rate;
+        } else if (type === 'reset_ack') {
+            // Clear stats and log on client side
+            document.getElementById('stat-sent').textContent = 0;
+            document.getElementById('stat-injected').textContent = 0;
+            document.getElementById('stat-received').textContent = 0;
+            document.getElementById('stat-success').textContent = 0;
+            document.getElementById('stat-detected').textContent = 0;
+            document.getElementById('stat-undetected').textContent = 0;
+            logContainer.innerHTML = '';
+            frameHistory = [];
+            updateFrameHistoryPanel();
+        } else {
+            console.warn('JAVASCRIPT: Unknown message type from backend:', type, payload);
+        }
+    };
+
+    // --- Frame History Panel Update ---
+    function updateFrameHistoryPanel() {
+        const list = document.getElementById('frame-history-list');
+        if (!list) return;
+        list.innerHTML = '';
+        frameHistory.slice().reverse().forEach(entry => {
+            const card = document.createElement('div');
+            card.className = 'frame-card';
+            card.style.border = '1px solid #ccc';
+            card.style.borderRadius = '6px';
+            card.style.margin = '8px 0';
+            card.style.padding = '8px';
+            card.style.background = entry.status === 'detected' ? '#ffeaea' : (entry.status === 'undetected' ? '#fffbe6' : '#f6f6f6');
+            card.innerHTML = `
+                <strong>Frame #${entry.frame}</strong> <span style="float:right;font-weight:bold;color:${entry.status==='detected'?'#d00':entry.status==='undetected'?'#e6a700':'#888'}">${entry.status}</span><br>
+                <div style="margin-top:4px;"><b>Original:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.original}</textarea></div>
+                <div style="margin-top:4px;"><b>Transmitted:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.transmitted}</textarea></div>
+                <div style="margin-top:4px;"><b>Received:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.received}</textarea></div>
+                <div style="margin-top:4px;"><b>Details:</b> ${entry.message}</div>
+            `;
+        list.appendChild(card);
+    });
+}
+});

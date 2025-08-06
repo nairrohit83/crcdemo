@@ -1,0 +1,77 @@
+# C++ build artifacts
+backend_cpp/build/
+backend_cpp/CMakeFiles/
+backend_cpp/cmake_install.cmake
+backend_cpp/CMakeCache.txt
+backend_cpp/Makefile
+backend_cpp/src/*.o
+backend_cpp/src/*.obj
+backend_cpp/src/*.exe
+backend_cpp/src/*.out
+backend_cpp/src/*.log
+backend_cpp/src/*.tmp
+backend_cpp/src/*.a
+backend_cpp/src/*.so
+backend_cpp/src/*.dll
+backend_cpp/src/*.dylib
+backend_cpp/src/*.bin
+backend_cpp/src/*.d
+backend_cpp/src/*.ts
+backend_cpp/src/*.make
+backend_cpp/src/*.marks
+backend_cpp/src/*.yaml
+backend_cpp/src/*.cmake
+backend_cpp/src/*.txt
+backend_cpp/src/*.cache
+backend_cpp/src/*.dir/
+
+# Submodule folders (do not ignore, but ignore their build artifacts)
+# (Keep submodule source, ignore their build outputs)
+backend_cpp/include/nlohmann/json/build/
+backend_cpp/include/nlohmann/json/CMakeFiles/
+backend_cpp/include/nlohmann/json/cmake_install.cmake
+backend_cpp/include/nlohmann/json/CMakeCache.txt
+backend_cpp/include/nlohmann/json/Makefile
+backend_cpp/include/websocketpp/build/
+backend_cpp/include/websocketpp/CMakeFiles/
+backend_cpp/include/websocketpp/cmake_install.cmake
+backend_cpp/include/websocketpp/CMakeCache.txt
+backend_cpp/include/websocketpp/Makefile
+
+# Python HTTP server cache
+frontend/__pycache__/
+
+# Node/npm artifacts (if used in frontend)
+frontend/node_modules/
+frontend/dist/
+
+# OS/Editor files
+*.DS_Store
+*.swp
+*.swo
+*.bak
+*.tmp
+*.log
+
+# VSCode
+.vscode/
+
+# Misc
+*.orig
+*.rej
+
+# Ignore compiled binaries
+backend_cpp/build/crc_server
+
+# Ignore test output
+backend_cpp/include/nlohmann/json/tests/
+backend_cpp/include/websocketpp/test/
+
+# Ignore docs build output
+backend_cpp/include/nlohmann/json/docs/docset/
+backend_cpp/include/nlohmann/json/docs/mkdocs/
+backend_cpp/include/websocketpp/docs/
+
+# Ignore coverage and debug
+coverage/
+debug/
