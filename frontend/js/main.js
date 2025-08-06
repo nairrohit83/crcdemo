@@ -23,7 +23,6 @@
  *
  * Author: Rohit Nair
  */
-// ...existing code...
 document.addEventListener('DOMContentLoaded', function () {
     // --- WebSocket Connection Setup ---
     const socket = new WebSocket('ws://localhost:9002');
@@ -75,12 +74,7 @@ document.addEventListener('DOMContentLoaded', function () {
     function updateSummaryTable(summary) {
         const container = document.getElementById('summary-table-container');
         if (!container) return;
-        // Make the summary box scrollable with a fixed max height
-        container.style.maxHeight = '320px';
-        container.style.overflowY = 'auto';
-        // Debug: Log summary object to console
-        console.log('[DEBUG] updateSummaryTable received summary:', summary);
-        // List of all possible algorithms and error models
+        // Restore classic, robust summary table rendering
         const allAlgorithms = [
             'crc32',
             'crc16_modbus',
@@ -95,22 +89,20 @@ document.addEventListener('DOMContentLoaded', function () {
             'truncated_frame',
             'giant_frame'
         ];
-
-        // Build table
         let html = '<table class="stats-table" style="font-size:90%;table-layout:fixed;width:100%;"><thead><tr><th>Algorithm</th>';
-        for (const err of allErrorModels) html += `<th style=\"word-break:break-word;max-width:120px;\">${err.replace(/_/g,' ')}</th>`;
+        for (const err of allErrorModels) html += `<th style="word-break:break-word;max-width:120px;">${err.replace(/_/g,' ')}</th>`;
         html += '</tr></thead><tbody>';
         for (const alg of allAlgorithms) {
-            html += `<tr><td style=\"word-break:break-word;max-width:120px;\"><b>${alg}</b></td>`;
+            html += `<tr><td style="word-break:break-word;max-width:120px;"><b>${alg}</b></td>`;
             for (const err of allErrorModels) {
                 const s = (summary[alg] && summary[alg][err]) ? summary[alg][err] : {sent:0, injected:0, detected:0, undetected:0};
                 let rate = (s.injected > 0) ? (100 * s.detected / s.injected).toFixed(1) : '-';
-                html += `<td style=\"word-break:break-word;max-width:120px;white-space:normal;\">Injected: ${s.injected}<br>Detected: ${s.detected}<br>Undetected: ${s.undetected}<br><b>Detection: ${rate}%</b></td>`;
+                html += `<td style="word-break:break-word;max-width:120px;white-space:normal;">Injected: ${s.injected}<br>Detected: ${s.detected}<br>Undetected: ${s.undetected}<br><b>Detection: ${rate}%</b></td>`;
             }
             html += '</tr>';
         }
         html += '</tbody></table>';
-        container.innerHTML = html;
+        container.innerHTML = '<div style="font-weight:bold;font-size:1.13em;margin-bottom:8px;color:#1a3a6b;letter-spacing:0.5px;">Error Detection Summary</div>' + html;
     }
 
     // --- WebSocket Message Handler ---
@@ -314,6 +306,13 @@ document.addEventListener('DOMContentLoaded', function () {
     resetBtn.addEventListener('click', function () {
         // Do not forcibly set isRunning or update button state; let backend control state
         sendCommand('reset_stats');
+        // Reset dropdowns and slider to default values (first option/initial value)
+        algorithmSelect.selectedIndex = 0;
+        errorModelSelect.selectedIndex = 0;
+        errorRateSlider.value = 10; // Default value, adjust if needed
+        errorRateValue.textContent = errorRateSlider.value;
+        // Optionally, update the UI to reflect the reset
+        sendConfigUpdate();
     });
 
     messageInput.addEventListener('change', sendConfigUpdate);
