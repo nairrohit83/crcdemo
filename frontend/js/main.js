@@ -239,6 +239,36 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     };
 
+    // --- Utility: base64 decode to Uint8Array ---
+    function base64ToBytes(b64) {
+        try {
+            const binStr = atob(b64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; ++i) bytes[i] = binStr.charCodeAt(i);
+            return bytes;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // --- Utility: breakdown for Ethernet-like frame ---
+    function frameBreakdown(bytes, fcsLen = 4) {
+        // [MAC][MAC][Ethertype][Payload][FCS]
+        if (!bytes || bytes.length < 14 + fcsLen) return null;
+        const dest_mac = bytes.slice(0, 6);
+        const src_mac = bytes.slice(6, 12);
+        const ethertype = bytes.slice(12, 14);
+        const payload = bytes.slice(14, bytes.length - fcsLen);
+        const fcs = bytes.slice(bytes.length - fcsLen);
+        return { dest_mac, src_mac, ethertype, payload, fcs };
+    }
+
+    // --- Utility: hex string for byte array ---
+    function hexStr(bytes) {
+        if (!bytes) return '';
+        return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
+    }
+
     // --- Frame History Panel Update ---
     function updateFrameHistoryPanel() {
         const list = document.getElementById('frame-history-list');
@@ -252,14 +282,37 @@ document.addEventListener('DOMContentLoaded', function () {
             card.style.margin = '8px 0';
             card.style.padding = '8px';
             card.style.background = entry.status === 'detected' ? '#ffeaea' : (entry.status === 'undetected' ? '#fffbe6' : '#f6f6f6');
+
+            // Inspector fields: decode base64, show length and breakdown
+            function renderInspectorField(label, b64, fcsLen = 4) {
+                let html = `<b>${label}:</b><br>`;
+                if (!b64 || b64 === '<<N/A>>') {
+                    html += `<span style='color:#888;'>&lt;N/A&gt;</span>`;
+                    return html;
+                }
+                const bytes = base64ToBytes(b64);
+                if (!bytes) {
+                    html += `<span style='color:#d00;'>Invalid base64</span>`;
+                    return html;
+                }
+                html += `<span style='font-size:90%;color:#555;'>[${bytes.length} bytes]</span> `;
+                const breakdown = frameBreakdown(bytes, fcsLen);
+                if (breakdown) {
+                    html += `<span style='font-size:90%;color:#888;'>(Header: 14, Payload: ${breakdown.payload.length}, FCS: ${breakdown.fcs.length})</span>`;
+                }
+                html += `<br><textarea readonly style="width:100%;height:2.5em;">${b64}</textarea>`;
+                // Optionally, add hex dump or hybrid view here
+                return html;
+            }
+
             card.innerHTML = `
                 <strong>Frame #${entry.frame}</strong> <span style="float:right;font-weight:bold;color:${entry.status==='detected'?'#d00':entry.status==='undetected'?'#e6a700':'#888'}">${entry.status}</span><br>
-                <div style="margin-top:4px;"><b>Original:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.original}</textarea></div>
-                <div style="margin-top:4px;"><b>Transmitted:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.transmitted}</textarea></div>
-                <div style="margin-top:4px;"><b>Received:</b><br><textarea readonly style="width:100%;height:2.5em;">${entry.received}</textarea></div>
+                <div style="margin-top:4px;">${renderInspectorField('Original', entry.original)}</div>
+                <div style="margin-top:4px;">${renderInspectorField('Transmitted', entry.transmitted)}</div>
+                <div style="margin-top:4px;">${renderInspectorField('Received', entry.received)}</div>
                 <div style="margin-top:4px;"><b>Details:</b> ${entry.message}</div>
             `;
-        list.appendChild(card);
-    });
-}
+            list.appendChild(card);
+        });
+    }
 });

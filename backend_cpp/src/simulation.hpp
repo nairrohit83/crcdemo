@@ -35,8 +35,10 @@
 #include <algorithm>
 #include <chrono>
 
+
 #include "checksums.hpp"      // Custom checksum algorithms
 #include "nlohmann/json.hpp"  // JSON library
+#include "base64.hpp"         // Base64 encoding utility
 
 using json = nlohmann::json;
 
@@ -105,16 +107,14 @@ public:
     // Run a single simulation cycle: send, inject error, receive, and classify
     json run_cycle() {
         // --- SENDER ---
-        // Compose a frame and calculate its checksum
         auto sender_result = sender_component();
         auto& original_frame = std::get<0>(sender_result);
         auto& frame_data_for_fcs = std::get<1>(sender_result);
         auto& original_fcs_bytes = std::get<2>(sender_result);
-        (void)original_fcs_bytes; // Silence unused variable warning
+        (void)original_fcs_bytes;
         stats.sent++;
 
         // --- ERROR INJECTION ---
-        // Decide whether to inject an error in this frame
         bool should_inject_error = (get_random(1, config.error_rate) == 1);
         std::vector<uint8_t> transmitted_frame;
         bool error_was_injected = false;
@@ -130,15 +130,12 @@ public:
         }
 
         // --- RECEIVER ---
-        // Check the received frame for errors
         stats.received++;
         auto receiver_result = receiver_component(transmitted_frame);
         bool is_valid = std::get<0>(receiver_result);
-        std::string received_payload_text = std::get<1>(receiver_result);
         std::vector<uint8_t> received_data_part = std::get<2>(receiver_result);
 
         // --- CLASSIFY OUTCOME & LOG ---
-        // Log the result and update statistics
         json log_entry;
         log_entry["id"] = stats.sent;
         if (error_was_injected) {
@@ -164,7 +161,6 @@ public:
         }
 
         // --- PACKAGE RESULTS ---
-        // Prepare the result JSON object
         json result;
         result["stats"] = {
             {"sent", stats.sent}, {"injected", stats.injected}, {"received", stats.received},
@@ -172,14 +168,11 @@ public:
         };
         result["log"] = log_entry;
 
-        // Extract payloads for inspection (skip 14 bytes of MAC/Ethertype)
-        std::string original_payload(frame_data_for_fcs.begin() + 14, frame_data_for_fcs.end());
-        std::string transmitted_payload(received_data_part.begin() + 14, received_data_part.end());
-
+        // Inspector: send full frame (including header) as base64
         result["inspector"] = {
-            {"original", original_payload},
-            {"transmitted", transmitted_payload},
-            {"received", received_payload_text}
+            {"original", base64_encode(frame_data_for_fcs)},
+            {"transmitted", base64_encode(transmitted_frame)},
+            {"received", base64_encode(received_data_part)}
         };
 
         return result;
@@ -278,8 +271,8 @@ private:
     // RECEIVER COMPONENT
     // -----------------------------
     // Checks the received frame for errors
-    // Returns: (is_valid, payload_text, data_part)
-    std::tuple<bool, std::string, std::vector<uint8_t>> receiver_component(const std::vector<uint8_t>& frame) {
+    // Returns: (is_valid, data_part)
+    std::tuple<bool, std::vector<uint8_t>, std::vector<uint8_t>> receiver_component(const std::vector<uint8_t>& frame) {
         // Select checksum function and FCS size
         auto it = checksum_engines.find(config.algorithm);
         if (it == checksum_engines.end()) {
@@ -290,7 +283,7 @@ private:
 
         // Frame must be at least as long as the FCS
         if (frame.size() < fcs_size) {
-            return std::make_tuple(false, "Frame too short", std::vector<uint8_t>());
+            return std::make_tuple(false, std::vector<uint8_t>(), std::vector<uint8_t>());
         }
 
         // Split frame into data and received FCS
@@ -304,21 +297,9 @@ private:
             calculated_fcs_bytes[i] = (calculated_fcs >> (8 * (fcs_size - 1 - i))) & 0xFF;
         }
 
-        // Extract payload as string (skip 14 bytes of MAC/Ethertype)
-        std::string payload_text;
-        if (data_part.size() > 14) {
-            for (size_t i = 14; i < data_part.size(); ++i) {
-                if (data_part[i] < 128) {
-                    payload_text += static_cast<char>(data_part[i]);
-                } else {
-                    payload_text += "\xEF\xBF\xBD"; // Replacement character for non-ASCII
-                }
-            }
-        }
-
         // Compare received and calculated FCS
         bool is_valid = (received_fcs_bytes == calculated_fcs_bytes);
-        return std::make_tuple(is_valid, payload_text, data_part);
+        return std::make_tuple(is_valid, frame, data_part);
     }
 
     // -----------------------------
