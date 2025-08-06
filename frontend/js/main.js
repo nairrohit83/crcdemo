@@ -24,6 +24,8 @@
  * Author: Rohit Nair
  */
 document.addEventListener('DOMContentLoaded', function () {
+    // Render empty summary table on page load for consistent UI
+    updateSummaryTable({});
     // --- WebSocket Connection Setup ---
     const socket = new WebSocket('ws://localhost:9002');
 
@@ -74,7 +76,20 @@ document.addEventListener('DOMContentLoaded', function () {
     function updateSummaryTable(summary) {
         const container = document.getElementById('summary-table-container');
         if (!container) return;
-        // Restore classic, robust summary table rendering
+        // Create persistent scrollable div if not present
+        let scrollDiv = container.querySelector('#summary-table-scroll');
+        if (!scrollDiv) {
+            scrollDiv = document.createElement('div');
+            scrollDiv.id = 'summary-table-scroll';
+            scrollDiv.style.maxHeight = '240px';
+            scrollDiv.style.overflowY = 'auto';
+            scrollDiv.style.borderRadius = '8px';
+            scrollDiv.style.border = '1px solid #bcd';
+            scrollDiv.style.boxShadow = '0 2px 8px #e6eaf3';
+            container.innerHTML = '<div style="font-weight:bold;font-size:1.13em;margin-bottom:8px;color:#1a3a6b;letter-spacing:0.5px;">Error Detection Summary</div>';
+            container.appendChild(scrollDiv);
+        }
+        // Only update the table inside the scrollable div
         const allAlgorithms = [
             'crc32',
             'crc16_modbus',
@@ -89,20 +104,33 @@ document.addEventListener('DOMContentLoaded', function () {
             'truncated_frame',
             'giant_frame'
         ];
-        let html = '<table class="stats-table" style="font-size:90%;table-layout:fixed;width:100%;"><thead><tr><th>Algorithm</th>';
-        for (const err of allErrorModels) html += `<th style="word-break:break-word;max-width:120px;">${err.replace(/_/g,' ')}</th>`;
-        html += '</tr></thead><tbody>';
-        for (const alg of allAlgorithms) {
-            html += `<tr><td style="word-break:break-word;max-width:120px;"><b>${alg}</b></td>`;
-            for (const err of allErrorModels) {
-                const s = (summary[alg] && summary[alg][err]) ? summary[alg][err] : {sent:0, injected:0, detected:0, undetected:0};
-                let rate = (s.injected > 0) ? (100 * s.detected / s.injected).toFixed(1) : '-';
-                html += `<td style="word-break:break-word;max-width:120px;white-space:normal;">Injected: ${s.injected}<br>Detected: ${s.detected}<br>Undetected: ${s.undetected}<br><b>Detection: ${rate}%</b></td>`;
+        let tableHtml = `<table class="stats-table" style="font-size:93%;table-layout:fixed;width:99.5%;background:#fafdff;font-family:inherit;">
+        <thead style="position:sticky;top:0;background:#e6f0fa;z-index:2;font-family:inherit;">
+        <tr>`;
+        for (let i = 0; i <= allErrorModels.length; ++i) {
+            if (i === 0) {
+                tableHtml += `<th style="position:sticky;left:0;background:#e6f0fa;z-index:3;font-family:inherit;font-size:1em;">Algorithm</th>`;
+            } else {
+                tableHtml += `<th style="word-break:break-word;max-width:140px;font-family:inherit;font-size:1em;">${allErrorModels[i-1].replace(/_/g,' ')}</th>`;
             }
-            html += '</tr>';
         }
-        html += '</tbody></table>';
-        container.innerHTML = '<div style="font-weight:bold;font-size:1.13em;margin-bottom:8px;color:#1a3a6b;letter-spacing:0.5px;">Error Detection Summary</div>' + html;
+        tableHtml += '</tr></thead><tbody>';
+        for (const alg of allAlgorithms) {
+            tableHtml += `<tr><td style="word-break:break-word;max-width:120px;font-family:inherit;font-size:1em;"><b>${alg}</b></td>`;
+            for (const err of allErrorModels) {
+                const s = (summary[alg] && summary[alg][err]) ? summary[alg][err] : {};
+                // Defensive: fallback to zero for all stats
+                const sent = Number.isFinite(s.sent) ? s.sent : 0;
+                const injected = Number.isFinite(s.injected) ? s.injected : 0;
+                const detected = Number.isFinite(s.detected) ? s.detected : 0;
+                const undetected = Number.isFinite(s.undetected) ? s.undetected : 0;
+                let rate = (injected > 0) ? (100 * detected / injected).toFixed(1) : '-';
+                tableHtml += `<td style="word-break:break-word;max-width:140px;white-space:normal;padding:4px 2px;line-height:1.3;background:${injected>0?(rate>=95?'#e6ffe6':rate>=80?'#fffbe6':'#ffeaea'):'#fafdff'};font-family:inherit;font-size:1em;">Injected: <b>${injected}</b><br>Detected: <b>${detected}</b><br>Undetected: <b>${undetected}</b><br><span style='font-size:90%;color:#1a3a6b;'><b>Detection: ${rate}%</b></span></td>`;
+            }
+            tableHtml += '</tr>';
+        }
+        tableHtml += '</tbody></table>';
+        scrollDiv.innerHTML = tableHtml;
     }
 
     // --- WebSocket Message Handler ---

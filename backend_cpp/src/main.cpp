@@ -136,6 +136,11 @@ void on_open(server *s, connection_hdl hdl)
     g_connections.insert(hdl);
     std::cout << "Client connected" << std::endl;
 
+    // On new client connection, clear all summary stats to avoid stale values
+    {
+        std::lock_guard<std::mutex> sim_lock(g_sim_mutex);
+        g_simulation.clear_all_summary_stats();
+    }
     // Send initial state to the new client
     json config_msg = {
         {"type", "update_config"},
@@ -208,8 +213,9 @@ void simulation_thread_func(server *s)
                 }
                 else if (type == "reset_stats")
                 {
-                    // Only reset stats and summary, do NOT stop simulation
+                    // Reset all stats and all summary, do NOT stop simulation
                     g_simulation.reset();
+                    g_simulation.clear_all_summary_stats();
                     json reset_msg = {{"type", "reset_ack"}};
                     std::lock_guard<std::mutex> conn_lock(g_connection_mutex);
                     for (auto const &hdl : g_connections)
