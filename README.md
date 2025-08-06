@@ -71,6 +71,12 @@ python3 -m http.server 8080
 ```
 - Then visit [http://localhost:8080](http://localhost:8080) in your browser.
 
+## UI Showcase
+
+Here's a look at how the user interface works:
+
+![A screenshot of the application UI](Screenshot%20From%202025-07-29%2013-54-04.png)
+
 ## Usage Instructions
 - Configure message, algorithm, error model, and error rate in the UI.
 - Click **Start** to begin simulation.
